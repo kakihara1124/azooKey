@@ -67,6 +67,14 @@ struct CustomizationHomeView: View {
                     Section(header: Text("カスタムキー")) {
                         CustomKeysSettingView()
                     }
+
+                    Section(header: Text("キーの位置合わせ")) {
+                        Text("キーを表示せずに52回タップやフリックをしてもらい、あなたがキーのあると思う場所に合わせてフリックキーボードの配置を調整します。")
+                        NavigationLink("フリック位置合わせ") {
+                            FlickCalibrationView()
+                        }
+                        .foregroundStyle(.accentColor)
+                    }
                 }
                 .navigationBarTitle(Text("拡張"), displayMode: .large)
                 .onAppear {
