@@ -16,8 +16,10 @@ struct ReportSubmissionHelper {
         variableStates: VariableStates,
         inputManager: InputManager
     ) async -> Bool {
-        guard SemiStaticStates.shared.hasFullAccess else { return false }
-        let url = URL(string: "https://docs.google.com/forms/d/e/1FAIpQLSeTdOtFZfuFHurrDMIIzLyX-Z84Y3IKHflewNZ8dPOFgCTOtw/formResponse")!
+        // henna-keyboard: upstream azooKey report form is disabled in this fork.
+        return false
+        // swiftlint:disable:next unreachable_code
+        let url = URL(string: "https://example.invalid/disabled-formResponse")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("no-cors", forHTTPHeaderField: "mode")
@@ -42,7 +44,10 @@ struct ReportSubmissionHelper {
         variableStates: VariableStates,
         inputManager: InputManager
     ) async {
-        let url = URL(string: "https://docs.google.com/forms/d/e/1FAIpQLSfpYQqbX8u5SgGVfXjNzCPtKAH_5Mp7PCkUiCiUceEaevb8pQ/formResponse")!
+        // henna-keyboard: upstream azooKey report form is disabled in this fork.
+        return
+        // swiftlint:disable:next unreachable_code
+        let url = URL(string: "https://example.invalid/disabled-formResponse")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("no-cors", forHTTPHeaderField: "mode")

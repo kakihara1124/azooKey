@@ -12,8 +12,8 @@ import SwiftUtils
 
 public enum SharedStore {
     @MainActor public static let userDefaults = UserDefaults(suiteName: Self.appGroupKey)!
-    public static let bundleName = "DevEn3.azooKey.keyboard"
-    public static let appGroupKey = "group.com.azooKey.keyboard"
+    public static let bundleName = "com.kakihara1124.hennakeyboard.keyboard"
+    public static let appGroupKey = "group.com.kakihara1124.hennakeyboard"
 
     private static var appVersionString: String? {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -112,7 +112,11 @@ public enum SharedStore {
     }
 
     public static func sendSharedWord(word: String, ruby: String, note: String? = nil, options: [ShareThisWordOptions]) async -> Bool {
-        let url = URL(string: "https://docs.google.com/forms/d/e/1FAIpQLSceGtIHH8P-KbrB2ownprap3cUVVJegbhGekfz1xCiwPxBNfg/formResponse")!
+        // henna-keyboard: azooKey's report form is disabled in this fork. Never POST user words to the upstream form.
+        _ = (word, ruby, note, options)
+        return false
+        // swiftlint:disable:next unreachable_code
+        let url = URL(string: "https://example.invalid/disabled-formResponse")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("no-cors", forHTTPHeaderField: "mode")

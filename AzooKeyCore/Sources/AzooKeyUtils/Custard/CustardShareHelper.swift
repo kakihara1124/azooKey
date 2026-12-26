@@ -34,6 +34,8 @@ public struct CustardShareHelper {
     /// - Parameter custard: The `Custard` object to share.
     /// - Returns: A fully‑qualified URL that anyone can open to download the JSON.
     public static func upload(_ custard: Custard) async throws -> (url: URL, deleteToken: String) {
+        // henna-keyboard: sharing via the upstream azooKey API is disabled in this fork.
+        throw ShareError.serverError(status: 0, message: "共有機能はこのフォークでは無効化されています")
         // 1) Encode
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes

@@ -501,7 +501,10 @@ struct ManageCustardView: View {
     }
 
     private func loadWebCustard() {
-        guard let url = URL(string: "https://azooKey.netlify.app/static/custard/all") else {
+        // henna-keyboard: the upstream recommended-custard list is not fetched in this fork.
+        return
+        // swiftlint:disable:next unreachable_code
+        guard let url = URL(string: "https://example.invalid/static/custard/all") else {
             return
         }
         Task {

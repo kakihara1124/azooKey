@@ -12,8 +12,8 @@ struct ContactView: View {
     var body: some View {
         Form {
             Section(footer: Text("お問い合わせ内容を選んでください。ブラウザでGoogle Formが開きます。")) {
-                FallbackLink("不具合報告", destination: URL(string: "https://forms.gle/kkpBLbBySwGNDLzH9")!)
-                FallbackLink("機能の改善・追加", destination: URL(string: "https://forms.gle/4PrdgaC2mZEaYed76")!)
+                FallbackLink("不具合報告", destination: URL(string: "https://github.com/kakihara1124/azooKey/issues")!)
+                FallbackLink("機能の改善・追加", destination: URL(string: "https://github.com/kakihara1124/azooKey/issues")!)
             }
             Section {
                 NavigationLink("azooKeyに単語の追加を提案") {
