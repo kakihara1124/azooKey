@@ -85,7 +85,39 @@ jobs:
         run: |
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
-          printf '%s' "$ASC_KEY_P8" > "$KEY_PATH"
+          # ASC_KEY_P8 は iPhone からの貼り付けで改行が潰れている可能性があるため、
+          # そのまま書かずに一度すべて剥がして正規の PEM 形式に組み直す。
+          # （マーカーの有無・リテラルな \n エスケープ・空白混入のいずれにも対応する。
+          #   鍵の中身は一切ログに出さない）
+          python3 - "$KEY_PATH" <<'PYEOF'
+          import base64
+          import os
+          import re
+          import sys
+
+          key_path = sys.argv[1]
+          raw = os.environ.get("ASC_KEY_P8", "")
+          body = raw.replace("-----BEGIN PRIVATE KEY-----", "")
+          body = body.replace("-----END PRIVATE KEY-----", "")
+          body = body.replace("\\r", "").replace("\\n", "")
+          body = re.sub(r"\s+", "", body)
+          valid = bool(body) and re.fullmatch(r"[A-Za-z0-9+/=]+", body) is not None
+          if valid:
+              body += "=" * (-len(body) % 4)
+              try:
+                  base64.b64decode(body, validate=True)
+              except Exception:
+                  valid = False
+          if not valid:
+              print("::error::ASC_KEY_P8 の中身が Base64 の鍵データとして読み取れませんでした。"
+                    "改行の問題ではなく、Secret の内容自体が誤っている可能性があります。", file=sys.stderr)
+              sys.exit(1)
+          lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+          pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
+          with open(key_path, "w") as f:
+              f.write(pem)
+          print("API key file written (PEM normalised).")
+          PYEOF
           chmod 600 "$KEY_PATH"
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
           # ビルド番号は実行ごとに単調増加させる（run_number + 100。
