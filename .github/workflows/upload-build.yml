@@ -316,7 +316,7 @@ jobs:
               http.request(req)
               puts "Probe certificate deleted."
             end
-            RUBYEOF
+          RUBYEOF
             rm -f created_profile_id.txt created_cert_id.txt
           fi
 
