@@ -127,7 +127,8 @@ public enum PersonalFlickCustardBuilder {
         let actualMAD = meanAbsoluteDeviation(of: actualPoints, around: personalCenter)
         // 想定側: 公称中心＋オフセット の点群について、その平均まわりのMADを取る
         let expectedPoints = offsets.map { nominalCenter + $0 }
-        let expectedCenter = expectedPoints.reduce(0, +) / Double(expectedPoints.count)
+        let expectedTotal: Double = expectedPoints.reduce(0.0, +)
+        let expectedCenter = expectedTotal / Double(expectedPoints.count)
         let expectedMAD = meanAbsoluteDeviation(of: expectedPoints, around: expectedCenter)
         guard expectedMAD != 0 else {
             return 1
@@ -139,7 +140,9 @@ public enum PersonalFlickCustardBuilder {
         guard !values.isEmpty else {
             return 0
         }
-        return values.map { abs($0 - center) }.reduce(0, +) / Double(values.count)
+        let deviations: [Double] = values.map { abs($0 - center) }
+        let total: Double = deviations.reduce(0.0, +)
+        return total / Double(values.count)
     }
 
     private static func clamp(_ value: Double, min lower: Double, max upper: Double) -> Double {
