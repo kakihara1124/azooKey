@@ -208,24 +208,34 @@ jobs:
             end
             res = api(http, jwt, :get, "/v1/certificates?limit=200")
             certs = res.is_a?(Net::HTTPSuccess) ? JSON.parse(res.body).fetch("data", []) : []
-            cert = certs.find { |c| %w[IOS_DISTRIBUTION DISTRIBUTION MAC_APP_DISTRIBUTION].include?(c.dig("attributes", "certificateType")) } || certs.first
-            if cert.nil?
+            puts "Certificates: #{certs.map { |c| c.dig("attributes", "certificateType") }.join(", ")}"
+            ordered = certs.select { |c| %w[IOS_DISTRIBUTION DISTRIBUTION].include?(c.dig("attributes", "certificateType")) } +
+                      certs.reject { |c| %w[IOS_DISTRIBUTION DISTRIBUTION].include?(c.dig("attributes", "certificateType")) }
+            if ordered.empty?
               warn "::error::証明書が見つからずプロファイルを作成できませんでした。ASC_TEAM_ID Secret の手動登録が必要です。"
               exit 1
             end
-            res = api(http, jwt, :post, "/v1/profiles", {
-              data: { type: "profiles",
-                      attributes: { name: "Henna Team Probe", profileType: "IOS_APP_STORE" },
-                      relationships: {
-                        bundleId: { data: { type: "bundleIds", id: bundle.fetch("id") } },
-                        certificates: { data: [{ type: "certificates", id: cert.fetch("id") }] }
-                      } }
-            })
-            unless res.is_a?(Net::HTTPSuccess)
-              warn "::error::プロファイルの作成に失敗しました (HTTP #{res.code})。ASC_TEAM_ID Secret の手動登録が必要です。"
+            created = nil
+            ordered.first(6).each_with_index do |cert, idx|
+              res = api(http, jwt, :post, "/v1/profiles", {
+                data: { type: "profiles",
+                        attributes: { name: "Henna Team Probe #{Time.now.to_i} #{idx}", profileType: "IOS_APP_STORE" },
+                        relationships: {
+                          bundleId: { data: { type: "bundleIds", id: bundle.fetch("id") } },
+                          certificates: { data: [{ type: "certificates", id: cert.fetch("id") }] }
+                        } }
+              })
+              if res.is_a?(Net::HTTPSuccess)
+                created = JSON.parse(res.body).fetch("data")
+                break
+              else
+                puts "Profile create attempt #{idx} (#{cert.dig("attributes", "certificateType")}) failed: HTTP #{res.code} #{res.body.to_s[0, 400]}"
+              end
+            end
+            if created.nil?
+              warn "::error::プロファイルの作成に失敗しました。ASC_TEAM_ID Secret の手動登録が必要です。"
               exit 1
             end
-            created = JSON.parse(res.body).fetch("data")
             created_profile_id = created.fetch("id")
             content = created.dig("attributes", "profileContent")
             puts "Probe profile created."
