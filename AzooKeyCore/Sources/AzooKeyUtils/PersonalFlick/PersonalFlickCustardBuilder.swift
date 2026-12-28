@@ -140,7 +140,7 @@ public enum PersonalFlickCustardBuilder {
         guard !values.isEmpty else {
             return 0
         }
-        let deviations: [Double] = values.map { abs($0 - center) }
+        let deviations: [Double] = values.map { Swift.abs($0 - center) }
         let total: Double = deviations.reduce(0.0, +)
         return total / Double(values.count)
     }
