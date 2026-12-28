@@ -157,29 +157,86 @@ jobs:
           s = seq.value[1].value.to_s(2).rjust(32, "\x00")[-32, 32]
           jwt = "#{signing_input}.#{b64.call(r + s)}"
 
-          uri = URI("https://api.appstoreconnect.apple.com/v1/profiles?limit=5")
-          http = Net::HTTP.new(uri.host, uri.port)
+          def api(http, jwt, method, path, body = nil)
+            uri = URI("https://api.appstoreconnect.apple.com#{path}")
+            req = method == :post ? Net::HTTP::Post.new(uri) : Net::HTTP::Get.new(uri)
+            req["Authorization"] = "Bearer #{jwt}"
+            if body
+              req["Content-Type"] = "application/json"
+              req.body = JSON.generate(body)
+            end
+            http.request(req)
+          end
+
+          http = Net::HTTP.new("api.appstoreconnect.apple.com", 443)
           http.use_ssl = true
-          req = Net::HTTP::Get.new(uri)
-          req["Authorization"] = "Bearer #{jwt}"
-          res = http.request(req)
+
+          content = nil
+          created_profile_id = nil
+          res = api(http, jwt, :get, "/v1/profiles?limit=200")
           unless res.is_a?(Net::HTTPSuccess)
             warn "::error::プロファイル一覧の取得に失敗しました (HTTP #{res.code})。ASC_TEAM_ID Secret の手動登録が必要です。"
             exit 1
           end
-          content = nil
-          JSON.parse(res.body).fetch("data", []).each do |profile|
+          profiles = JSON.parse(res.body).fetch("data", [])
+          puts "Existing profiles: #{profiles.size}"
+          profiles.each do |profile|
             c = profile.dig("attributes", "profileContent")
             if c && !c.empty?
               content = c
               break
             end
           end
+
           if content.nil?
-            warn "::error::プロファイルが見つからずチーム ID を解決できませんでした。ASC_TEAM_ID Secret の手動登録が必要です。"
+            # 既存プロファイルが無い/中身が返らない場合は、その場で1つ作って読む。
+            # 材料: 既存の Bundle ID（無ければ henna 用を作成）と配布用証明書。
+            res = api(http, jwt, :get, "/v1/bundleIds?limit=200")
+            bundle_ids = res.is_a?(Net::HTTPSuccess) ? JSON.parse(res.body).fetch("data", []) : []
+            bundle = bundle_ids.find { |b| b.dig("attributes", "identifier") == "com.kakihara1124.hennakeyboard" } || bundle_ids.first
+            if bundle.nil?
+              res = api(http, jwt, :post, "/v1/bundleIds", {
+                data: { type: "bundleIds",
+                        attributes: { identifier: "com.kakihara1124.hennakeyboard", name: "Henna Keyboard", platform: "IOS" } }
+              })
+              unless res.is_a?(Net::HTTPSuccess)
+                warn "::error::Bundle ID の作成に失敗しました (HTTP #{res.code})。ASC_TEAM_ID Secret の手動登録が必要です。"
+                exit 1
+              end
+              bundle = JSON.parse(res.body).fetch("data")
+              puts "Bundle ID created."
+            end
+            res = api(http, jwt, :get, "/v1/certificates?limit=200")
+            certs = res.is_a?(Net::HTTPSuccess) ? JSON.parse(res.body).fetch("data", []) : []
+            cert = certs.find { |c| %w[IOS_DISTRIBUTION DISTRIBUTION MAC_APP_DISTRIBUTION].include?(c.dig("attributes", "certificateType")) } || certs.first
+            if cert.nil?
+              warn "::error::証明書が見つからずプロファイルを作成できませんでした。ASC_TEAM_ID Secret の手動登録が必要です。"
+              exit 1
+            end
+            res = api(http, jwt, :post, "/v1/profiles", {
+              data: { type: "profiles",
+                      attributes: { name: "Henna Team Probe", profileType: "IOS_APP_STORE" },
+                      relationships: {
+                        bundleId: { data: { type: "bundleIds", id: bundle.fetch("id") } },
+                        certificates: { data: [{ type: "certificates", id: cert.fetch("id") }] }
+                      } }
+            })
+            unless res.is_a?(Net::HTTPSuccess)
+              warn "::error::プロファイルの作成に失敗しました (HTTP #{res.code})。ASC_TEAM_ID Secret の手動登録が必要です。"
+              exit 1
+            end
+            created = JSON.parse(res.body).fetch("data")
+            created_profile_id = created.fetch("id")
+            content = created.dig("attributes", "profileContent")
+            puts "Probe profile created."
+          end
+
+          if content.nil? || content.empty?
+            warn "::error::プロファイルの中身を取得できませんでした。ASC_TEAM_ID Secret の手動登録が必要です。"
             exit 1
           end
           File.binwrite("profile.mobileprovision", Base64.decode64(content))
+          File.write("created_profile_id.txt", created_profile_id.to_s)
           puts "Profile downloaded."
           RUBYEOF
           security cms -D -i profile.mobileprovision -o profile.plist
@@ -191,6 +248,35 @@ jobs:
           fi
           echo "Team ID resolved: ${TEAM_ID:0:4}****"
           echo "ASC_TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          # 探査用に作ったプロファイルは後片付けする（失敗しても本処理は止めない）
+          if [ -s created_profile_id.txt ]; then
+            ruby - "$KEY_PATH" "$(cat created_profile_id.txt)" <<'RUBYEOF' || true
+            require "openssl"
+            require "base64"
+            require "json"
+            require "net/http"
+            require "uri"
+            b64 = ->(bin) { Base64.urlsafe_encode64(bin).delete("=") }
+            header = { alg: "ES256", kid: ENV.fetch("ASC_KEY_ID"), typ: "JWT" }
+            now = Time.now.to_i
+            payload = { iss: ENV.fetch("ASC_ISSUER_ID"), iat: now, exp: now + 600, aud: "appstoreconnect-v1" }
+            signing_input = "#{b64.call(JSON.generate(header))}.#{b64.call(JSON.generate(payload))}"
+            ec = OpenSSL::PKey.read(File.read(ARGV[0]))
+            der = ec.sign(OpenSSL::Digest::SHA256.new, signing_input)
+            seq = OpenSSL::ASN1.decode(der)
+            r = seq.value[0].value.to_s(2).rjust(32, "\x00")[-32, 32]
+            s = seq.value[1].value.to_s(2).rjust(32, "\x00")[-32, 32]
+            jwt = "#{signing_input}.#{b64.call(r + s)}"
+            uri = URI("https://api.appstoreconnect.apple.com/v1/profiles/#{ARGV[1]}")
+            http = Net::HTTP.new(uri.host, uri.port)
+            http.use_ssl = true
+            req = Net::HTTP::Delete.new(uri)
+            req["Authorization"] = "Bearer #{jwt}"
+            http.request(req)
+            puts "Probe profile deleted."
+            RUBYEOF
+            rm -f created_profile_id.txt
+          fi
 
       - name: Generate ExportOptions.plist
         env:
