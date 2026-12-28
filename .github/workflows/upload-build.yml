@@ -218,6 +218,27 @@ jobs:
               warn "::error::証明書が見つからずプロファイルを作成できませんでした。ASC_TEAM_ID Secret の手動登録が必要です。"
               exit 1
             end
+            # 配布用証明書が1枚も無い場合は、その場で1枚発行して材料にする
+            # （発行した証明書は読み取り後に削除する。秘密鍵はこのランナー限りで破棄）。
+            unless ordered.any? { |c| %w[IOS_DISTRIBUTION DISTRIBUTION].include?(c.dig("attributes", "certificateType")) }
+              ok = system("openssl req -new -newkey rsa:2048 -nodes -keyout probe.key -out probe.csr -subj '/CN=Henna Team Probe' 2>/dev/null")
+              if ok
+                res = api(http, jwt, :post, "/v1/certificates", {
+                  data: { type: "certificates",
+                          attributes: { certificateType: "IOS_DISTRIBUTION", csrContent: File.read("probe.csr") } }
+                })
+                if res.is_a?(Net::HTTPSuccess)
+                  new_cert = JSON.parse(res.body).fetch("data")
+                  File.write("created_cert_id.txt", new_cert.fetch("id"))
+                  ordered = [new_cert] + ordered
+                  puts "Distribution certificate created for probe."
+                else
+                  puts "Distribution certificate create failed: HTTP #{res.code} #{res.body.to_s[0, 400]}"
+                end
+                File.delete("probe.key") if File.exist?("probe.key")
+                File.delete("probe.csr") if File.exist?("probe.csr")
+              end
+            end
             created = nil
             ordered.first(6).each_with_index do |cert, idx|
               res = api(http, jwt, :post, "/v1/profiles", {
@@ -280,15 +301,23 @@ jobs:
             r = seq.value[0].value.to_s(2).rjust(32, "\x00")[-32, 32]
             s = seq.value[1].value.to_s(2).rjust(32, "\x00")[-32, 32]
             jwt = "#{signing_input}.#{b64.call(r + s)}"
-            uri = URI("https://api.appstoreconnect.apple.com/v1/profiles/#{ARGV[1]}")
-            http = Net::HTTP.new(uri.host, uri.port)
+            http = Net::HTTP.new("api.appstoreconnect.apple.com", 443)
             http.use_ssl = true
+            uri = URI("https://api.appstoreconnect.apple.com/v1/profiles/#{ARGV[1]}")
             req = Net::HTTP::Delete.new(uri)
             req["Authorization"] = "Bearer #{jwt}"
             http.request(req)
             puts "Probe profile deleted."
+            cert_file = "created_cert_id.txt"
+            if File.exist?(cert_file) && !File.read(cert_file).strip.empty?
+              uri = URI("https://api.appstoreconnect.apple.com/v1/certificates/#{File.read(cert_file).strip}")
+              req = Net::HTTP::Delete.new(uri)
+              req["Authorization"] = "Bearer #{jwt}"
+              http.request(req)
+              puts "Probe certificate deleted."
+            end
             RUBYEOF
-            rm -f created_profile_id.txt
+            rm -f created_profile_id.txt created_cert_id.txt
           fi
 
       - name: Generate ExportOptions.plist
